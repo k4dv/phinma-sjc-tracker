@@ -530,7 +530,7 @@ export default function TeacherRequest() {
       </div>
 
       <div className="pb-6 text-center text-[11px] text-slate-400">
-        PHINMA Saint Jude College • Custodial Dispatch
+        PHINMA Saint Jude College
       </div>
 
       <CaptchaModal
