@@ -136,6 +136,10 @@ export default function Login({ onLoginSuccess }) {
   const [forgotFoundUser, setForgotFoundUser] = useState(null);
   const [isForgotSending, setIsForgotSending] = useState(false);
   const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
+  const [showResetNewPass, setShowResetNewPass] = useState(false);
+  const [showResetConfirmPass, setShowResetConfirmPass] = useState(false);
+  const [isSavingResetPass, setIsSavingResetPass] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
 
   const [isCheckingCredentials, setIsCheckingCredentials] = useState(false);
@@ -515,6 +519,10 @@ export default function Login({ onLoginSuccess }) {
     setForgotError('');
     setForgotOtpInput('');
     setNewPasswordInput('');
+    setConfirmNewPasswordInput('');
+    setShowResetNewPass(false);
+    setShowResetConfirmPass(false);
+    setIsSavingResetPass(false);
     setResetSuccess(false);
     setShowForgotModal(true);
   };
@@ -550,7 +558,7 @@ export default function Login({ onLoginSuccess }) {
     } catch (_) {}
 
     if (!found) {
-      setErrorMsg('Invalid ID or password. Please verify your credentials.');
+      setForgotError('Staff ID not found. Please verify your ID and try again.');
       return;
     }
 
@@ -574,8 +582,9 @@ export default function Login({ onLoginSuccess }) {
 
   const handleSaveNewPassword = async (e) => {
     e.preventDefault();
-    const cleanPass = newPasswordInput.trim();
-    const complexity = validatePasswordStrength(cleanPass, forgotFoundUser);
+    setForgotError('');
+
+    const complexity = validatePasswordStrength(newPasswordInput, forgotFoundUser);
 
     if (!complexity.isValid) {
       setForgotError(
@@ -585,26 +594,41 @@ export default function Login({ onLoginSuccess }) {
       return;
     }
 
+    if (newPasswordInput !== confirmNewPasswordInput) {
+      setForgotError('Confirmation password does not match.');
+      return;
+    }
+
+    if (forgotFoundUser?.password && newPasswordInput === forgotFoundUser.password) {
+      setForgotError('New password must be different from your previous password.');
+      return;
+    }
+
+    setIsSavingResetPass(true);
+
     try {
-      const newHash = await hashPassword(cleanPass);
+      const newHash = await hashPassword(newPasswordInput);
 
       if (forgotFoundUser?.auth_user_id) {
         try {
-          await supabase.auth.updateUser({ password: cleanPass });
+          await supabase.auth.updateUser({ password: newPasswordInput });
         } catch (_) {}
       }
 
-      await supabase
+      const { error: dbUpdateErr } = await supabase
         .from('profiles')
         .update({
-          password: cleanPass,
+          password: newPasswordInput,
           is_first_login: false
         })
         .eq('id', forgotFoundUser.id);
 
+      if (dbUpdateErr) throw dbUpdateErr;
+
       localStorage.setItem(`sjc_pass_hash_${String(forgotFoundUser.id).toLowerCase()}`, newHash);
       localStorage.removeItem(`sjc_pass_${String(forgotFoundUser.id).toLowerCase()}`);
 
+      setIsSavingResetPass(false);
       setResetSuccess(true);
 
       setTimeout(() => {
@@ -614,6 +638,7 @@ export default function Login({ onLoginSuccess }) {
       }, 1200);
     } catch (err) {
       console.warn('Failed to update password hash:', err);
+      setIsSavingResetPass(false);
       setForgotError('Failed to encrypt and save new password.');
     }
   };
@@ -629,6 +654,15 @@ export default function Login({ onLoginSuccess }) {
   const isTypingFirstPass = firstLoginNewPass.length > 0;
   const isConfirmTyping = firstLoginConfirmPass.length > 0;
   const isConfirmMatching = isConfirmTyping && firstLoginConfirmPass === firstLoginNewPass && firstPassChecks.isValid;
+
+  // Real-time password evaluation for Forgot / Reset Password Modal
+  const resetPassChecks = validatePasswordStrength(newPasswordInput, forgotFoundUser);
+  const isTypingResetPass = newPasswordInput.length > 0;
+  const isResetConfirmTyping = confirmNewPasswordInput.length > 0;
+  const isResetConfirmMatching =
+    isResetConfirmTyping &&
+    confirmNewPasswordInput === newPasswordInput &&
+    resetPassChecks.isValid;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between relative overflow-hidden font-sans">
@@ -1255,9 +1289,11 @@ export default function Login({ onLoginSuccess }) {
         </div>
       )}
 
-      {/* Forgot Password Modal */}
+      {/* ============================================================== */}
+      {/* 🔑 FORGOT / RESET PASSWORD MODAL                               */}
+      {/* ============================================================== */}
       {showForgotModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-backdrop">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-backdrop select-none">
           <div className="bg-white rounded-3xl p-6 shadow-2xl border border-slate-100 max-w-sm w-full space-y-4 animate-sheet-up">
             
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1278,7 +1314,7 @@ export default function Login({ onLoginSuccess }) {
               </button>
             </div>
 
-            {forgotError && (
+            {forgotError && forgotStep !== 3 && (
               <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-xl flex items-center gap-2 animate-shake">
                 <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600" />
                 <span>{forgotError}</span>
@@ -1297,7 +1333,10 @@ export default function Login({ onLoginSuccess }) {
                     required
                     autoComplete="off"
                     value={forgotId}
-                    onChange={(e) => setForgotId(e.target.value)}
+                    onChange={(e) => {
+                      setForgotId(e.target.value);
+                      setForgotError('');
+                    }}
                     placeholder="Staff ID"
                     className="w-full pl-10 pr-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-[#176e57]"
                   />
@@ -1334,7 +1373,10 @@ export default function Login({ onLoginSuccess }) {
                   autoComplete="off"
                   maxLength={6}
                   value={forgotOtpInput}
-                  onChange={(e) => setForgotOtpInput(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) => {
+                    setForgotOtpInput(e.target.value.replace(/\D/g, ''));
+                    setForgotError('');
+                  }}
                   placeholder="Enter 6-digit code"
                   className="w-full text-center tracking-widest text-lg font-mono font-bold py-2 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-[#176e57]"
                 />
@@ -1357,33 +1399,243 @@ export default function Login({ onLoginSuccess }) {
                   </div>
                 ) : (
                   <>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 leading-relaxed">
                       Identity verified for <strong>{forgotFoundUser?.name}</strong>. Create a new strong password below:
                     </p>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                      <input
-                        type="password"
-                        required
-                        autoComplete="off"
-                        value={newPasswordInput}
-                        onChange={(e) => setNewPasswordInput(e.target.value)}
-                        placeholder="Enter new strong password"
-                        className={`w-full pl-10 pr-3 py-2 border-2 rounded-xl text-xs font-mono font-bold focus:outline-none transition-all ${
-                          !newPasswordInput
-                            ? 'border-slate-200 bg-slate-50 text-slate-800'
-                            : validatePasswordStrength(newPasswordInput, forgotFoundUser).isValid
-                            ? 'border-emerald-500 bg-emerald-50/70 text-emerald-950'
-                            : 'border-rose-500 bg-rose-50/70 text-rose-950'
-                        }`}
-                      />
+
+                    {/* Live Warning Banner when typing and conditions are unmet or password is too easy */}
+                    {(forgotError || (isTypingResetPass && !resetPassChecks.isValid)) && (
+                      <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold rounded-2xl flex items-start gap-2 animate-shake shadow-2xs">
+                        <AlertTriangle className="w-4 h-4 flex-shrink-0 text-rose-600 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <span className="block font-bold text-rose-900 text-[11px]">
+                            {resetPassChecks.includesPersonalInfo || resetPassChecks.isPredictable
+                              ? 'Weak / Predictable Password Detected'
+                              : 'Security Requirements Not Yet Met'}
+                          </span>
+                          <span className="block text-[11px] text-rose-700 font-medium leading-snug">
+                            {forgotError || resetPassChecks.warningMessage}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* New Password Input with Dynamic Red / Green Outline */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold text-slate-700">
+                          New Password:
+                        </label>
+                        {isTypingResetPass && (
+                          <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                            resetPassChecks.isValid
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}>
+                            {resetPassChecks.isValid ? 'Strong & Secure' : 'Weak / Incomplete'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative">
+                        <Lock className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+                          !isTypingResetPass
+                            ? 'text-slate-400'
+                            : resetPassChecks.isValid
+                            ? 'text-emerald-600'
+                            : 'text-rose-500'
+                        }`} />
+                        <input
+                          type={showResetNewPass ? 'text' : 'password'}
+                          required
+                          autoComplete="off"
+                          value={newPasswordInput}
+                          onChange={(e) => {
+                            setNewPasswordInput(e.target.value);
+                            setForgotError('');
+                          }}
+                          placeholder="Enter new strong password"
+                          className={`w-full pl-10 pr-9 py-2.5 border-2 rounded-2xl text-xs font-mono font-bold transition-all duration-200 focus:outline-none ${
+                            !isTypingResetPass
+                              ? 'border-slate-200 bg-slate-50 text-slate-800 focus:border-[#176e57]'
+                              : resetPassChecks.isValid
+                              ? 'border-emerald-500 bg-emerald-50/70 text-emerald-950 ring-2 ring-emerald-500/20'
+                              : 'border-rose-500 bg-rose-50/70 text-rose-950 ring-2 ring-rose-500/20'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowResetNewPass(!showResetNewPass)}
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition"
+                          title={showResetNewPass ? 'Hide password' : 'Show password'}
+                        >
+                          {showResetNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Confirm New Password Input with Dynamic Red / Green Outline */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold text-slate-700">
+                          Confirm New Password:
+                        </label>
+                        {isResetConfirmTyping && (
+                          <span className={`text-[10px] font-bold ${
+                            isResetConfirmMatching ? 'text-emerald-700' : 'text-rose-600'
+                          }`}>
+                            {isResetConfirmMatching ? 'Passwords Match' : 'Does Not Match'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative">
+                        <Lock className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+                          !isResetConfirmTyping
+                            ? 'text-slate-400'
+                            : isResetConfirmMatching
+                            ? 'text-emerald-600'
+                            : 'text-rose-500'
+                        }`} />
+                        <input
+                          type={showResetConfirmPass ? 'text' : 'password'}
+                          required
+                          autoComplete="off"
+                          value={confirmNewPasswordInput}
+                          onChange={(e) => {
+                            setConfirmNewPasswordInput(e.target.value);
+                            setForgotError('');
+                          }}
+                          placeholder="Re-enter new password"
+                          className={`w-full pl-10 pr-9 py-2.5 border-2 rounded-2xl text-xs font-mono font-bold transition-all duration-200 focus:outline-none ${
+                            !isResetConfirmTyping
+                              ? 'border-slate-200 bg-slate-50 text-slate-800 focus:border-[#176e57]'
+                              : isResetConfirmMatching
+                              ? 'border-emerald-500 bg-emerald-50/70 text-emerald-950 ring-2 ring-emerald-500/20'
+                              : 'border-rose-500 bg-rose-50/70 text-rose-950 ring-2 ring-rose-500/20'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowResetConfirmPass(!showResetConfirmPass)}
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition"
+                          title={showResetConfirmPass ? 'Hide password' : 'Show password'}
+                        >
+                          {showResetConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Reference-Style Security Checklist Card (Red X vs Green Check) */}
+                    <div className="p-3.5 bg-slate-50 border border-slate-200/90 rounded-2xl space-y-2.5">
+                      <div className="flex items-center justify-between border-b border-slate-200/70 pb-1.5">
+                        <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                          Security Checklist
+                        </span>
+                        <span className={`text-[10px] font-mono font-bold ${
+                          resetPassChecks.hasMinLength ? 'text-emerald-700' : isTypingResetPass ? 'text-rose-600' : 'text-slate-400'
+                        }`}>
+                          {newPasswordInput.length}/6+ chars
+                        </span>
+                      </div>
+
+                      {/* 4 Character Type Pills */}
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                        {[
+                          { met: resetPassChecks.hasLowercase, label: '1 Lowercase (a-z)' },
+                          { met: resetPassChecks.hasUppercase, label: '1 Uppercase (A-Z)' },
+                          { met: resetPassChecks.hasNumber, label: '1 Number (0-9)' },
+                          { met: resetPassChecks.hasSpecial, label: '1 Symbol (@#$!)' }
+                        ].map((rule, idx) => (
+                          <div
+                            key={idx}
+                            className={`flex items-center gap-1.5 font-semibold transition-colors ${
+                              rule.met
+                                ? 'text-emerald-800'
+                                : isTypingResetPass
+                                ? 'text-rose-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            <div className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${
+                              rule.met
+                                ? 'bg-emerald-500 text-white'
+                                : isTypingResetPass
+                                ? 'bg-rose-500 text-white'
+                                : 'border border-slate-300 bg-white text-transparent'
+                            }`}>
+                              {rule.met ? (
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              ) : isTypingResetPass ? (
+                                <X className="w-2.5 h-2.5 stroke-[3]" />
+                              ) : null}
+                            </div>
+                            <span>{rule.label}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Anti-Easy & Personal Info Rules */}
+                      <div className="pt-1.5 border-t border-slate-200/70 space-y-1.5 text-[11px]">
+                        {[
+                          {
+                            met: resetPassChecks.noPersonalInfo,
+                            failAlert: resetPassChecks.includesPersonalInfo,
+                            passText: "Doesn't include personal name or ID",
+                            failText: 'Includes your name or Staff ID'
+                          },
+                          {
+                            met: resetPassChecks.noPredictablePatterns,
+                            failAlert: resetPassChecks.isPredictable,
+                            passText: 'No predictable sequences (1234, sjc)',
+                            failText: 'Uses predictable spelling or numbers'
+                          }
+                        ].map((item, idx) => (
+                          <div
+                            key={idx}
+                            className={`flex items-center gap-2 font-semibold transition-colors ${
+                              item.met
+                                ? 'text-emerald-800'
+                                : isTypingResetPass
+                                ? 'text-rose-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            <div className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${
+                              item.met
+                                ? 'bg-emerald-500 text-white'
+                                : isTypingResetPass
+                                ? 'bg-rose-500 text-white'
+                                : 'border border-slate-300 bg-white text-transparent'
+                            }`}>
+                              {item.met ? (
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              ) : isTypingResetPass ? (
+                                <X className="w-2.5 h-2.5 stroke-[3]" />
+                              ) : null}
+                            </div>
+                            <span>{item.failAlert ? item.failText : item.passText}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
                     <button
                       type="submit"
-                      className="w-full py-2.5 bg-[#176e57] hover:bg-[#135c49] active:scale-95 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-sm"
+                      disabled={isSavingResetPass || !resetPassChecks.isValid || !isResetConfirmMatching}
+                      className="w-full py-2.5 bg-[#176e57] hover:bg-[#135c49] active:scale-95 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-sm disabled:opacity-45 disabled:pointer-events-none"
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Save New Password & Sign In</span>
+                      {isSavingResetPass ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Encrypting & Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Save New Password & Sign In</span>
+                        </>
+                      )}
                     </button>
                   </>
                 )}
