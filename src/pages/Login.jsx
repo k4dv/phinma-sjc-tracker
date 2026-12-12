@@ -13,6 +13,8 @@ import {
   EyeOff, 
   Check, 
   X,
+  ExternalLink,
+  Building2,
   AlertCircle, 
   AlertTriangle,
   ShieldAlert, 
@@ -32,6 +34,8 @@ const EMAILJS_TEMPLATE_ID = 'template_cwipfdc';
 const EMAILJS_PUBLIC_KEY = 'SKoJDpKyhviN9MWEQ';
 
 const TRUST_DURATION_DAYS = 30;
+const GSD_SAMPLE_EMAIL = 'gsd@gmail.com';
+const GSD_GMAIL_COMPOSE_URL = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(GSD_SAMPLE_EMAIL)}&su=${encodeURIComponent('Staff Account Request')}`;
 
 // Formats raw digits into 000-000 pattern
 const formatOtpWithHyphen = (val = '') => {
@@ -92,6 +96,8 @@ export default function Login({ onLoginSuccess }) {
   const [rememberMe, setRememberMe] = useState(() => {
     return Boolean(localStorage.getItem('sjc_remembered_staff_id'));
   });
+
+  const [showNoAccountNotice, setShowNoAccountNotice] = useState(false);
 
   const [showCaptchaModal, setShowCaptchaModal] = useState(false);
   const [stagedUser, setStagedUser] = useState(null);
@@ -161,12 +167,17 @@ export default function Login({ onLoginSuccess }) {
       setLoginMode(nextMode);
       setStaffId('');
       setPassword('');
+      setShowNoAccountNotice(false);
       setTapCount(0);
       setShowAdminToast(true);
       setTimeout(() => setShowAdminToast(false), 3800);
     } else {
       setTapCount(nextTaps);
     }
+  };
+
+  const handleOpenGsdGmail = () => {
+    window.open(GSD_GMAIL_COMPOSE_URL, '_blank', 'noopener,noreferrer');
   };
 
   const dispatchOtp = async (userObj, targetEmailDisplay, isRecovery = false) => {
@@ -772,7 +783,7 @@ export default function Login({ onLoginSuccess }) {
                   autoComplete="off"
                   value={staffId}
                   onChange={(e) => setStaffId(e.target.value)}
-                  placeholder={loginMode === 'staff' ? 'Staff ID' : 'ID or Username'}
+                  placeholder={loginMode === 'staff' ? 'Staff ID' : 'Admin ID or Username'}
                   className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#176e57] focus:ring-2 focus:ring-[#176e57]/15 bg-white transition duration-150"
                 />
               </div>
@@ -974,8 +985,72 @@ export default function Login({ onLoginSuccess }) {
           </div>
         )}
 
-        <div className="pb-6 text-center text-xs text-slate-400 border-t border-slate-200/60 pt-3">
-          Powered by <strong className="text-slate-600 font-medium">the power of friendship</strong>
+        {/* Bottom Account Prompt & Footer */}
+        <div>
+          {!showTwoFactor && (
+            <div className="px-6 pb-3.5 text-center space-y-2.5">
+              {showNoAccountNotice && (
+                <div className="max-w-sm mx-auto p-3.5 bg-white border border-slate-200/90 rounded-2xl text-left shadow-md space-y-2.5 animate-pop">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-7 h-7 rounded-xl bg-emerald-50 text-[#176e57] flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-slate-800">
+                        General Services Department (GSD)
+                      </p>
+                      <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
+                        Please contact the GSD department to request a staff account and proceed.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowNoAccountNotice(false)}
+                      aria-label="Close GSD contact notice"
+                      className="text-slate-400 hover:text-slate-600 p-0.5 rounded-lg transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+                    <a
+                      href={GSD_GMAIL_COMPOSE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 text-xs font-mono font-semibold text-[#176e57] hover:underline truncate"
+                    >
+                      <Mail className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span className="truncate">{GSD_SAMPLE_EMAIL}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={handleOpenGsdGmail}
+                      className="px-3 py-1 rounded-lg bg-[#176e57] hover:bg-[#135c49] text-white text-[11px] font-bold active:scale-95 transition flex items-center gap-1 flex-shrink-0 cursor-pointer shadow-2xs"
+                    >
+                      <span>Go</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <p className="text-xs text-slate-500 inline-flex items-center justify-center gap-1 select-none">
+                <span>Don&apos;t have an account?</span>
+                <button
+                  type="button"
+                  onClick={() => setShowNoAccountNotice((prev) => !prev)}
+                  className="font-bold text-[#176e57] hover:underline active:scale-95 transition cursor-pointer"
+                >
+                  Contact GSD
+                </button>
+              </p>
+            </div>
+          )}
+
+          <div className="pb-6 text-center text-xs text-slate-400 border-t border-slate-200/60 pt-3">
+            Powered by <strong className="text-slate-600 font-medium">the power of friendship</strong>
+          </div>
         </div>
       </div>
 
